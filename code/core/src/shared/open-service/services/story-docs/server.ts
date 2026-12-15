@@ -79,10 +79,14 @@ function storyDocFromFile(entry: IndexEntry, result: FileResult): StoryDoc | und
 // CSF files that share a title share a component id, but `entry` stands for only one of them.
 function withStoriesFromEveryFile(provider: StoryDocsProvider['extract'], liveSnippets: boolean) {
   return async ({ entry, storyEntries }: ExtractionInput) => {
+    const primaryPath = getStoryImportPathFromEntry(entry) ?? entry.importPath;
     const fileEntries = [
       ...new Map(storyEntries.map((storyEntry) => [storyEntry.importPath, storyEntry])).values(),
     ];
-    if (fileEntries.length < 2) {
+    if (
+      fileEntries.length === 0 ||
+      (fileEntries.length === 1 && fileEntries[0].importPath === primaryPath)
+    ) {
       return withoutUnfillableTemplates(await provider({ entry }), liveSnippets);
     }
 
@@ -91,25 +95,33 @@ function withStoriesFromEveryFile(provider: StoryDocsProvider['extract'], liveSn
         withoutUnfillableTemplates(await provider({ entry: fileEntry }), liveSnippets)
       )
     );
-    const resultByFile = Object.fromEntries(
-      fileEntries.map((fileEntry, index) => [fileEntry.importPath, results[index]])
+    const resultByFile = new Map(
+      fileEntries.map((fileEntry, index) => [fileEntry.importPath, results[index]] as const)
     );
 
-    const selected = resultByFile[entry.importPath];
-    if (selected.status === 'rejected') {
-      throw selected.reason;
+    const selected = resultByFile.get(primaryPath);
+    let primaryPayload: StoryDocsPayload | undefined;
+    if (selected) {
+      if (selected.status === 'rejected') {
+        throw selected.reason;
+      }
+      primaryPayload = selected.value;
+    } else {
+      // Attached MDX whose `storiesImports[0]` has no eligible story for this component id:
+      // extract the representative entry directly under the same error rule.
+      primaryPayload = withoutUnfillableTemplates(await provider({ entry }), liveSnippets);
     }
-    if (!selected.value) {
+    if (!primaryPayload) {
       return undefined;
     }
 
     // `import` describes one file, so each snippet carries the import block of its own file instead.
-    const { import: _import, ...component } = selected.value;
+    const { import: _import, stories: _stories, ...component } = primaryPayload;
     return {
       ...component,
       stories: Object.fromEntries(
         storyEntries.flatMap((storyEntry) => {
-          const story = storyDocFromFile(storyEntry, resultByFile[storyEntry.importPath]);
+          const story = storyDocFromFile(storyEntry, resultByFile.get(storyEntry.importPath)!);
           return story ? [[storyEntry.id, story]] : [];
         })
       ),

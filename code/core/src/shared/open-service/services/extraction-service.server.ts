@@ -7,6 +7,7 @@ import { getComponentIdFromEntry } from '../../../common/utils/component-id.ts';
 import {
   getStoryImportPathFromEntry,
   isEligibleStoryEntry,
+  isManifestEntry,
   selectComponentEntriesByComponentId,
 } from '../../../common/utils/select-component-entry.ts';
 import { OpenServiceDocgenMissingComponentError } from '../../../server-errors.ts';
@@ -52,7 +53,10 @@ type RegisteredExtraction = {
 const registeredExtractions = new WeakMap<object, RegisteredExtraction>();
 
 export type ExtractionInput = {
-  /** The entry {@link selectComponentEntriesByComponentId} picks for the component. */
+  /**
+   * The representative entry for the component, selected by
+   * {@link selectComponentEntriesByComponentId} preferring {@link isManifestEntry}.
+   */
   entry: IndexEntry;
   /** Every story of the component, which spans several CSF files when they share a title. */
   storyEntries: readonly IndexEntry[];
@@ -263,10 +267,10 @@ const getExtractionInputs = (index: StoryIndex): ReadonlyMap<string, ExtractionI
   const entries = Object.values(index.entries);
   const storyEntries = Map.groupBy(entries.filter(isEligibleStoryEntry), getComponentIdFromEntry);
   inputs = new Map(
-    Array.from(selectComponentEntriesByComponentId(entries), ([id, entry]) => [
-      id,
-      { entry, storyEntries: Object.freeze(storyEntries.get(id) ?? []) },
-    ])
+    Array.from(
+      selectComponentEntriesByComponentId(entries, { prefer: isManifestEntry }),
+      ([id, entry]) => [id, { entry, storyEntries: Object.freeze(storyEntries.get(id) ?? []) }]
+    )
   );
   inputsByIndex.set(index, inputs);
   return inputs;
@@ -289,8 +293,8 @@ const getStorySignatureByComponent = (
  * Both services share the same wiring: a `staticInputs` enumeration over the eligible component
  * entries, an `extract` command that runs the provider chain and stores the payload,
  * and an `extractAll` command that fans out over the index. The per-component pick and the
- * `staticInputs` enumeration both use {@link selectComponentEntriesByComponentId} so a component id
- * always resolves to the same index entry.
+ * `staticInputs` enumeration both use {@link selectComponentEntriesByComponentId} preferring
+ * {@link isManifestEntry} so a component id always resolves to the same index entry.
  */
 export function registerExtractionService<
   TState extends ExtractionServiceState,

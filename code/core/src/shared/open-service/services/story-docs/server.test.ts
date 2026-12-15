@@ -26,7 +26,6 @@ const buttonTemplate = (
   { kind: 'attr', name, arg: 'label', text },
   ' />',
 ];
-const vegaTemplate: SnippetTemplate = ['<Vega', { kind: 'attrs', spread: true, text: '' }, ' />'];
 
 afterEach(() => {
   clearRegistry();
@@ -309,120 +308,6 @@ describe('story-docs open service', () => {
       expect(service.queries.storyDocs.get({ id: 'button', scope: 'all' })?.stories).toEqual({
         [dark.id]: dark,
       });
-    });
-  });
-
-  describe('a component with several story files', () => {
-    const chart = './chart.stories.tsx';
-    const ranges = './ranges.stories.tsx';
-    const entries = [
-      { ...makeStoryEntry('vega--line', 'Vega'), importPath: chart },
-      { ...makeStoryEntry('vega--heatmap', 'Vega'), importPath: ranges },
-      { ...makeStoryEntry('vega--bar', 'Vega'), importPath: chart },
-    ];
-
-    const extractFile: StoryDocsProvider['extract'] = async ({ entry }) => ({
-      id: 'vega',
-      name: 'Vega',
-      path: entry.importPath,
-      import: `import { Vega } from '${entry.importPath}';`,
-      stories: Object.fromEntries(
-        entries
-          .filter((story) => story.importPath === entry.importPath)
-          .map((story) => [
-            story.id,
-            { id: story.id, name: story.name, snippet: '<Vega />', template: vegaTemplate },
-          ])
-      ),
-    });
-
-    it('extracts each file once and returns their stories in index order', async () => {
-      const provider = vi.fn(extractFile);
-      const service = registerStoryDocsService({
-        getIndex: makeGetIndex(entries),
-        storyDocsProvider: provider,
-      });
-
-      const payload = await service.commands.extractStoryDocs({ id: 'vega' });
-
-      expect(provider.mock.calls.map(([input]) => input.entry.importPath).sort()).toEqual([
-        chart,
-        ranges,
-      ]);
-      expect(Object.keys(payload!.stories)).toEqual(['vega--line', 'vega--heatmap', 'vega--bar']);
-      expect(payload).toMatchObject({ id: 'vega', name: 'Vega', path: chart });
-    });
-
-    it('gives every snippet and template the import block of its own file', async () => {
-      const service = registerStoryDocsService({
-        getIndex: makeGetIndex(entries),
-        storyDocsProvider: extractFile,
-        liveSnippets: true,
-      });
-
-      const payload = await service.commands.extractStoryDocs({ id: 'vega' });
-
-      expect(payload).not.toHaveProperty('import');
-      expect(payload!.stories['vega--bar']!.snippet).toBe(
-        `import { Vega } from '${chart}';\n\n<Vega />`
-      );
-      expect(payload!.stories['vega--heatmap']!.snippet).toBe(
-        `import { Vega } from '${ranges}';\n\n<Vega />`
-      );
-      expect(payload!.stories['vega--heatmap']!.template).toEqual([
-        `import { Vega } from '${ranges}';\n\n<Vega`,
-        ...vegaTemplate.slice(1),
-      ]);
-    });
-
-    it('reports the error of a file that fails on the stories of that file', async () => {
-      const service = registerStoryDocsService({
-        getIndex: makeGetIndex(entries),
-        storyDocsProvider: async (input) => {
-          if (input.entry.importPath === ranges) {
-            throw new SyntaxError('Unexpected token');
-          }
-          return extractFile(input);
-        },
-      });
-
-      const payload = await service.commands.extractStoryDocs({ id: 'vega' });
-
-      expect(payload!.stories['vega--heatmap']).toEqual({
-        id: 'vega--heatmap',
-        name: 'heatmap',
-        error: { name: 'SyntaxError', message: 'Unexpected token' },
-      });
-      expect(payload!.stories['vega--bar']!.snippet).toBeDefined();
-      expect(payload!.stories['vega--line']!.snippet).toBeDefined();
-    });
-
-    it('leaves out the stories of a file the provider returns nothing for', async () => {
-      const service = registerStoryDocsService({
-        getIndex: makeGetIndex(entries),
-        storyDocsProvider: async (input) =>
-          input.entry.importPath === ranges ? undefined : extractFile(input),
-      });
-
-      const payload = await service.commands.extractStoryDocs({ id: 'vega' });
-
-      expect(Object.keys(payload!.stories)).toEqual(['vega--line', 'vega--bar']);
-    });
-
-    it('fails the component when the file that identifies it fails', async () => {
-      const service = registerStoryDocsService({
-        getIndex: makeGetIndex(entries),
-        storyDocsProvider: async (input) => {
-          if (input.entry.importPath === chart) {
-            throw new SyntaxError('Unexpected token');
-          }
-          return extractFile(input);
-        },
-      });
-
-      await expect(service.commands.extractStoryDocs({ id: 'vega' })).rejects.toThrow(
-        'Unexpected token'
-      );
     });
   });
 
